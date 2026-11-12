@@ -15,6 +15,8 @@ exteraGram 9.6.6 сервер Telegram больше не пускает ко в�
 git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git tg
 cd tg && git checkout 3de37c8cfb039452be7398909461da6288babf15 && git submodule update --init --recursive --depth 1
 git apply ../official-telegram/telegram-13.1.1-stgws.patch
+# свои ключи с https://my.telegram.org — APP_ID и APP_HASH в TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
+# (с публичными api_id=4 вход сейчас отклоняется: API_ID_PUBLISHED_FLOOD); в репозитории их нет намеренно
 cp ../TMessagesProj/config/stgws.jks TMessagesProj/config/
 ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone
 ```
