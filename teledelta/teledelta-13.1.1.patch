@@ -1,5 +1,5 @@
 diff --git a/TMessagesProj/build.gradle b/TMessagesProj/build.gradle
-index f9a3639..6525499 100644
+index f9a3639a1..65254992e 100644
 --- a/TMessagesProj/build.gradle
 +++ b/TMessagesProj/build.gradle
 @@ -142,6 +142,10 @@ android {
@@ -14,7 +14,7 @@ index f9a3639..6525499 100644
              cmake {
                  version '3.22.1'
 diff --git a/TMessagesProj/config/release/AndroidManifest_standalone.xml b/TMessagesProj/config/release/AndroidManifest_standalone.xml
-index 53e0fa7..46cd0a4 100644
+index 53e0fa790..46cd0a448 100644
 --- a/TMessagesProj/config/release/AndroidManifest_standalone.xml
 +++ b/TMessagesProj/config/release/AndroidManifest_standalone.xml
 @@ -36,7 +36,7 @@
@@ -27,7 +27,7 @@ index 53e0fa7..46cd0a4 100644
          android:hardwareAccelerated="true"
          android:largeHeap="true"
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-index 5405be7..61d8fd3 100644
+index 5405be7f6..61d8fd355 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 @@ -212,6 +212,7 @@ public class ApplicationLoader extends Application {
@@ -39,7 +39,7 @@ index 5405be7..61d8fd3 100644
                      for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                          ConnectionsManager.getInstance(a).checkConnection();
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java b/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java
-index 8074337..0edc8c5 100644
+index 8074337eb..0edc8c5a2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java
 @@ -4442,6 +4442,10 @@ public class LocaleController {
@@ -54,7 +54,7 @@ index 8074337..0edc8c5 100644
          String value;
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 91faf80..cdf9a55 100644
+index 91faf802c..cdf9a5584 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -21667,6 +21667,10 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -69,7 +69,7 @@ index 91faf80..cdf9a55 100644
          if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
              return info;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
-index ac2f0cb..a3a316a 100644
+index ac2f0cb76..a3a316a90 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
 @@ -1178,6 +1178,10 @@ public class NotificationsController extends BaseController implements Notificat
@@ -85,7 +85,7 @@ index ac2f0cb..a3a316a 100644
                      isChannel = messageObject.localChannel;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/teledelta/TeleDeltaWork.java b/TMessagesProj/src/main/java/org/telegram/messenger/teledelta/TeleDeltaWork.java
 new file mode 100644
-index 0000000..79484ca
+index 000000000..79484cabe
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/teledelta/TeleDeltaWork.java
 @@ -0,0 +1,314 @@
@@ -405,10 +405,10 @@ index 0000000..79484ca
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/tgws/Tgws.java b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/Tgws.java
 new file mode 100644
-index 0000000..6e9b3c9
+index 000000000..ba728f6ca
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/Tgws.java
-@@ -0,0 +1,1023 @@
+@@ -0,0 +1,1286 @@
 +package org.telegram.messenger.tgws;
 +
 +import android.app.Activity;
@@ -471,6 +471,7 @@ index 0000000..6e9b3c9
 +    private static final String PREFS_KEY_ENABLED = "tgws_enabled";
 +    private static final String PREFS_KEY_DOMAINS = "tgws_domains";
 +    private static final String PREFS_KEY_LEARNED = "tgws_dc_learned";
++    private static final String PREFS_KEY_WORKER = "tgws_worker";
 +
 +    /** Пул доменов за Cloudflare — снимок из sTGWS (xyzmean/brb), порядок перестраивается подбором. */
 +    private static final String[] DEFAULT_DOMAINS = {
@@ -649,6 +650,20 @@ index 0000000..6e9b3c9
 +    private static volatile boolean pickPending;
 +    private static volatile long lastPick;
 +    private static volatile long startedAt;
++
++    // ---- свой воркер Cloudflare -------------------------------------------------------------
++    //
++    // Публичные домены из общего пула знают все, и операторы их блокируют (по DNS и по имени в
++    // TLS). Воркер — это маленький скрипт на СВОЁМ бесплатном аккаунте Cloudflare, который
++    // пересылает TCP-поток к серверам Telegram. Его адрес известен только владельцу, поэтому в
++    // чужие списки блокировок он не попадает. Протокол: wss://<воркер>/apiws?dst=<IP ДЦ>[&k=ключ]
++    // — воркер открывает TCP к dst:443 и гоняет байты в обе стороны как есть.
++    private static volatile String workerHost = null;
++    private static volatile String workerToken = "";
++    private static volatile long workerCooldownUntil;
++    private static volatile String workerStatus = "не задан";
++    /** Последний подбор не нашёл ни одного живого домена пула — тратить на них время незачем. */
++    private static volatile boolean poolDead;
 +    private static volatile String status = "ещё не запускался";
 +
 +    private static SharedPreferences prefs() {
@@ -742,6 +757,153 @@ index 0000000..6e9b3c9
 +        Collections.addAll(set, DEFAULT_DOMAINS);
 +        set.add(OFFICIAL);
 +        domains = new ArrayList<>(set);
++        try {
++            applyWorker(prefs().getString(PREFS_KEY_WORKER, ""));
++        } catch (Throwable ignore) {
++        }
++    }
++
++    // ---- настройка воркера ----------------------------------------------------------------
++
++    public static String getWorkerSetting() {
++        try {
++            return prefs().getString(PREFS_KEY_WORKER, "");
++        } catch (Throwable e) {
++            return "";
++        }
++    }
++
++    /**
++     * Принимает «домен», «https://домен/…» или «домен/ключ». Пусто — отключить воркер.
++     * Возвращает null, если принято, иначе — что не так.
++     */
++    public static String setWorker(String raw) {
++        String norm = normalizeWorker(raw);
++        if (norm == null) {
++            return "Не похоже на адрес воркера. Нужен вид имя.ник.workers.dev";
++        }
++        if (norm.startsWith("!")) {
++            return norm.substring(1);
++        }
++        prefs().edit().putString(PREFS_KEY_WORKER, norm).apply();
++        applyWorker(norm);
++        log("worker: " + (norm.isEmpty() ? "отключён" : "задан " + workerHost + (workerToken.isEmpty() ? "" : " (с ключом)")));
++        if (server != null) {
++            forcePick();
++        }
++        return null;
++    }
++
++    /** null — мусор; «!текст» — ошибка с пояснением; иначе нормализованная строка («» = выключено). */
++    private static String normalizeWorker(String raw) {
++        if (raw == null) {
++            return "";
++        }
++        String s = raw.trim();
++        if (s.isEmpty()) {
++            return "";
++        }
++        s = s.replaceFirst("(?i)^(wss?|https?)://", "");
++        String hostPart = s;
++        String rest = "";
++        int cut = -1;
++        for (int i = 0; i < s.length(); i++) {
++            char c = s.charAt(i);
++            if (c == '/' || c == '?' || c == ' ') {
++                cut = i;
++                break;
++            }
++        }
++        if (cut >= 0) {
++            hostPart = s.substring(0, cut);
++            rest = s.substring(cut + 1).trim();
++        }
++        hostPart = hostPart.toLowerCase();
++        if (!hostPart.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+") || hostPart.length() > 120) {
++            return null;
++        }
++        if (rest.startsWith("apiws")) {
++            rest = "";
++        }
++        rest = rest.replaceAll("^/+", "").replaceAll("/+$", "");
++        if (!rest.isEmpty() && !rest.matches("[A-Za-z0-9_.~-]{1,64}")) {
++            return "!Ключ после адреса — только буквы, цифры и - _ . ~ (до 64 знаков)";
++        }
++        return rest.isEmpty() ? hostPart : hostPart + "/" + rest;
++    }
++
++    private static void applyWorker(String norm) {
++        if (norm == null || norm.isEmpty()) {
++            workerHost = null;
++            workerToken = "";
++            workerStatus = "не задан";
++            return;
++        }
++        int slash = norm.indexOf('/');
++        workerHost = slash < 0 ? norm : norm.substring(0, slash);
++        workerToken = slash < 0 ? "" : norm.substring(slash + 1);
++        workerCooldownUntil = 0;
++        workerStatus = "задан, проверяется…";
++    }
++
++    private static String workerPath(String dst) {
++        // В dst только цифры, точки и двоеточия — кодировать нужно лишь двоеточие IPv6.
++        String p = "/apiws?dst=" + dst.replace(":", "%3A");
++        if (!workerToken.isEmpty()) {
++            p += "&k=" + workerToken;
++        }
++        return p;
++    }
++
++    // ---- адреса Telegram -------------------------------------------------------------------
++
++    private static final long[][] TG_V4 = {
++            {ip4("91.105.192.0"), 23}, {ip4("91.108.4.0"), 22}, {ip4("91.108.8.0"), 21},
++            {ip4("91.108.16.0"), 21}, {ip4("91.108.56.0"), 22}, {ip4("95.161.64.0"), 20},
++            {ip4("149.154.160.0"), 20}, {ip4("185.76.151.0"), 24},
++    };
++
++    private static long ip4(String s) {
++        String[] p = s.split("\\.");
++        if (p.length != 4) {
++            return -1;
++        }
++        long n = 0;
++        for (String x : p) {
++            try {
++                int v = Integer.parseInt(x);
++                if (v < 0 || v > 255) {
++                    return -1;
++                }
++                n = n * 256 + v;
++            } catch (NumberFormatException e) {
++                return -1;
++            }
++        }
++        return n;
++    }
++
++    /** Адрес из сетей Telegram: только такие воркер и пересылает. */
++    private static boolean isTelegramIp(String host) {
++        if (host == null) {
++            return false;
++        }
++        if (host.indexOf(':') >= 0) {
++            String h = host.toLowerCase();
++            return h.startsWith("2001:b28:f23d:") || h.startsWith("2001:b28:f23f:")
++                    || h.startsWith("2001:67c:4e8:") || h.startsWith("2a0a:f280:");
++        }
++        long n = ip4(host);
++        if (n < 0) {
++            return false;
++        }
++        for (long[] r : TG_V4) {
++            long mask = (0xFFFFFFFFL << (32 - r[1])) & 0xFFFFFFFFL;
++            if ((n & mask) == (r[0] & mask)) {
++                return true;
++            }
++        }
++        return false;
 +    }
 +
 +    private static boolean validDomain(String d) {
@@ -898,14 +1060,17 @@ index 0000000..6e9b3c9
 +                dc = new Dc(info.dc, info.media);
 +            }
 +        }
-+        if (info == null || dc == null) {
++        // Воркер пересылает поток как есть и номер ДЦ ему не нужен — значит, годится и адрес, которого
++        // нет в нашей таблице, лишь бы он был из сетей Telegram.
++        final boolean viaWorkerOnly = info != null && dc == null && workerHost != null && isTelegramIp(host);
++        if (info == null || (dc == null && !viaWorkerOnly)) {
 +            log("pass-through " + host + ":" + dstPort + (info == null ? " (not mtproto)" : " (unknown dc)"));
 +            statDirect.incrementAndGet();
 +            // Не MTProto или неизвестный адрес (например, CDN) — как есть.
 +            relayDirect(client, in, out, host, dstPort, init, 0);
 +            return;
 +        }
-+        int wsDc = dc.id == 203 ? 2 : dc.id;
++        int wsDc = dc == null ? 0 : (dc.id == 203 ? 2 : dc.id);
 +        // Карта стареет: открытое у оператора закрывается и наоборот. Пере-подбор в фоне,
 +        // не чаще раза в полчаса и только пока Telegram действительно ходит в сеть.
 +        if (lastPick != 0 && System.currentTimeMillis() - lastPick > 30 * 60 * 1000L && !picking.get()) {
@@ -913,16 +1078,44 @@ index 0000000..6e9b3c9
 +            requestPick(0);
 +        }
 +
-+        Long ok = directOk.get(wsDc);
++        Long ok = wsDc == 0 ? null : directOk.get(wsDc);
 +        if (ok != null && ok > System.currentTimeMillis()) {
 +            statDirect.incrementAndGet();
 +            relayDirect(client, in, out, host, dstPort, init, wsDc);
 +            return;
 +        }
 +
++        // Свой воркер — первым: публичный пул у многих операторов уже заблокирован.
++        if (workerHost != null && System.currentTimeMillis() >= workerCooldownUntil && isTelegramIp(host)) {
++            long t0 = System.currentTimeMillis();
++            TgwsWebSocket wws = null;
++            try {
++                wws = TgwsWebSocket.connect(workerHost, WS_TIMEOUT, workerPath(host));
++            } catch (Exception e) {
++                workerCooldownUntil = System.currentTimeMillis() + 20000;
++                workerStatus = "не отвечает: " + shortErr(e);
++                statWsFail.incrementAndGet();
++                log("worker " + workerHost + " FAIL: " + e);
++            }
++            if (wws != null) {
++                workerCooldownUntil = 0;
++                workerStatus = "работает";
++                statWsOk.incrementAndGet();
++                log((wsDc == 0 ? "dc?" : "dc" + wsDc) + " (" + host + ") -> worker ok " + (System.currentTimeMillis() - t0) + "ms");
++                relayWs(client, in, out, wws, init, info.proto, true);
++                return;
++            }
++        }
++        if (dc == null) {
++            log("dc?: worker не ответил, going direct");
++            statDirect.incrementAndGet();
++            relayDirect(client, in, out, host, dstPort, init, 0);
++            return;
++        }
++
 +        byte[] patched = TgwsMtproto.patchDc(init, wsDc, dc.media);
 +        int attempts = 0;
-+        for (String domain : candidates(wsDc)) {
++        for (String domain : poolDead ? java.util.Collections.<String>emptyList() : candidates(wsDc)) {
 +            if (attempts >= 4) {
 +                break; // дольше держать соединение незачем: tgnet переподключится сам
 +            }
@@ -945,7 +1138,7 @@ index 0000000..6e9b3c9
 +            cooldown.remove(h);
 +            statWsOk.incrementAndGet();
 +            log("dc" + wsDc + (dc.media ? "m" : "") + " (" + host + ") -> " + h + " ok " + (System.currentTimeMillis() - t0) + "ms");
-+            relayWs(client, in, out, ws, patched, info.proto);
++            relayWs(client, in, out, ws, patched, info.proto, false);
 +            return;
 +        }
 +        // Не ответил никто — пусть хотя бы попробует как есть.
@@ -973,10 +1166,14 @@ index 0000000..6e9b3c9
 +
 +    // ---- перекладка байтов ----------------------------------------------------------------
 +
-+    private static void relayWs(Socket client, InputStream in, OutputStream out, TgwsWebSocket ws, byte[] init, int proto) throws Exception {
++    /**
++     * raw=true — воркер: он сам пишет каждое сообщение в TCP, границы пакетов MTProto ему не важны,
++     * поэтому поток идёт как пришёл. raw=false — точки kwsN: те ждут каждый пакет отдельным кадром.
++     */
++    private static void relayWs(Socket client, InputStream in, OutputStream out, TgwsWebSocket ws, byte[] init, int proto, boolean raw) throws Exception {
 +        client.setSoTimeout(0);
 +        ws.sendBinary(init, 0, init.length);
-+        TgwsMtproto.Splitter splitter = new TgwsMtproto.Splitter(init, proto);
++        final TgwsMtproto.Splitter splitter = raw ? null : new TgwsMtproto.Splitter(init, proto);
 +        Future<?> down = pool.submit(() -> {
 +            try {
 +                while (true) {
@@ -1000,7 +1197,11 @@ index 0000000..6e9b3c9
 +                if (r < 0) {
 +                    break;
 +                }
-+                splitter.feed(buf, 0, r, ws::sendBinary);
++                if (raw) {
++                    ws.sendBinary(buf, 0, r);
++                } else {
++                    splitter.feed(buf, 0, r, ws::sendBinary);
++                }
 +            }
 +        } catch (Throwable ignore) {
 +        } finally {
@@ -1127,6 +1328,18 @@ index 0000000..6e9b3c9
 +        }
 +        log("direct: " + directCount + " of 5");
 +
++        // Фаза W: свой воркер, если задан, — настоящий запрос resPQ через него к ДЦ2.
++        if (workerHost != null) {
++            String err = probeWorker();
++            if (err == null) {
++                workerStatus = "работает";
++                workerCooldownUntil = 0;
++            } else {
++                workerStatus = "не отвечает: " + err;
++            }
++            log("pick: worker " + workerHost + (err == null ? " OK" : " FAIL " + err));
++        }
++
 +        // Фаза 1: отсев — одна проба на домен по ДЦ2.
 +        List<String> all = new ArrayList<>(domains);
 +        List<Result> p1 = runProbes(all, new int[]{2}, 3500, 8);
@@ -1153,9 +1366,11 @@ index 0000000..6e9b3c9
 +            }
 +        }
 +        log("alive domains: " + alive.size() + " of " + all.size());
++        poolDead = alive.isEmpty();
 +
 +        // Фаза 2: карта — кандидаты по всем ДЦ.
-+        List<Result> p2 = runProbes(cand, new int[]{1, 2, 3, 4, 5}, 6000, 8);
++        // Ни один домен не отозвался — карту строить не из чего, и полминуты таймаутов не нужны.
++        List<Result> p2 = alive.isEmpty() ? new ArrayList<Result>() : runProbes(cand, new int[]{1, 2, 3, 4, 5}, 6000, 8);
 +        Map<String, Integer> okCount = new HashMap<>();
 +        Map<String, Long> okMs = new HashMap<>();
 +        for (int dc = 1; dc <= 5; dc++) {
@@ -1212,6 +1427,8 @@ index 0000000..6e9b3c9
 +            sb.append("DC").append(dc).append(": ");
 +            if (directOk.containsKey(dc)) {
 +                sb.append("напрямую");
++            } else if (workerHost != null && "работает".equals(workerStatus)) {
++                sb.append("воркер");
 +            } else {
 +                List<String> l = perDc.get(dc);
 +                sb.append(l == null || l.isEmpty() ? "нет пути" : l.get(0));
@@ -1278,6 +1495,50 @@ index 0000000..6e9b3c9
 +     * Прямая проба: не «соединилось ли», а «ответил ли resPQ». Блокировка по адресу обычно
 +     * пропускает рукопожатие TCP и режет то, что после.
 +     */
++    /** null — воркер отвечает как надо (resPQ от настоящего ДЦ); иначе — что пошло не так. */
++    private static String probeWorker() {
++        TgwsWebSocket ws = null;
++        try {
++            ws = TgwsWebSocket.connect(workerHost, 8000, workerPath(DC_MAIN_IP[2]));
++            ws.setReadTimeout(8000);
++            TgwsMtproto.Probe p = TgwsMtproto.makeProbe(2, false);
++            ws.sendBinary(p.init, 0, p.init.length);
++            ws.sendBinary(p.packet, 0, p.packet.length);
++            // Ответ воркер отдаёт теми порциями, какими его вернул TCP, — копим до целого resPQ.
++            ByteArrayOutputStream acc = new ByteArrayOutputStream();
++            for (int i = 0; i < 6 && acc.size() < 41 + 40; i++) {
++                byte[] m = ws.receive();
++                if (m == null) {
++                    return acc.size() == 0 ? "воркер закрыл соединение (Telegram недоступен ему?)" : "ответ оборвался";
++                }
++                acc.write(m, 0, m.length);
++            }
++            byte[] a = acc.toByteArray();
++            return TgwsMtproto.checkProbeAnswer(p, a, a.length) ? null : "ответ не похож на ответ Telegram";
++        } catch (Throwable e) {
++            return shortErr(e);
++        } finally {
++            if (ws != null) {
++                ws.close();
++            }
++        }
++    }
++
++    private static String shortErr(Throwable e) {
++        String s = String.valueOf(e);
++        int c = s.lastIndexOf(": ");
++        if (s.contains("UnknownHost")) {
++            return "имя не находится (DNS)";
++        }
++        if (s.contains("Read timed out") || s.contains("SocketTimeout")) {
++            return "таймаут (соединение молча режется)";
++        }
++        if (s.contains("HTTP ")) {
++            return s.substring(s.indexOf("HTTP "));
++        }
++        return c >= 0 && c + 2 < s.length() ? s.substring(c + 2) : s;
++    }
++
 +    private static Result probeDirect(int dc) {
 +        long t0 = System.currentTimeMillis();
 +        Socket s = new Socket();
@@ -1418,6 +1679,8 @@ index 0000000..6e9b3c9
 +                .append(", WS ок: ").append(statWsOk.get())
 +                .append(", WS ошибок: ").append(statWsFail.get())
 +                .append(", напрямую: ").append(statDirect.get()).append('\n');
++        sb.append("Свой воркер: ").append(workerHost == null ? "не задан" : workerHost + " — " + workerStatus).append('\n');
++        sb.append("Публичный пул: ").append(poolDead ? "не отвечает" : "доступен").append('\n');
 +        sb.append("Домены: ");
 +        List<String> d = domains;
 +        for (int i = 0; i < Math.min(5, d.size()); i++) {
@@ -1434,17 +1697,30 @@ index 0000000..6e9b3c9
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDiag.java b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDiag.java
 new file mode 100644
-index 0000000..7fda108
+index 000000000..954d9a5e7
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDiag.java
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,99 @@
 +package org.telegram.messenger.tgws;
++
++import static org.telegram.messenger.AndroidUtilities.dp;
++
++import android.app.Activity;
++import android.graphics.drawable.GradientDrawable;
++import android.text.InputType;
++import android.util.TypedValue;
++import android.view.inputmethod.EditorInfo;
++import android.widget.LinearLayout;
++import android.widget.Toast;
 +
 +import org.telegram.messenger.AndroidUtilities;
 +import org.telegram.ui.ActionBar.AlertDialog;
 +import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.ActionBar.Theme;
++import org.telegram.ui.Components.EditTextBoldCursor;
++import org.telegram.ui.Components.LayoutHelper;
 +
-+/** Окно состояния встроенного sTGWS: что подобрано, что отвечает, последние ошибки. */
++/** Окно состояния встроенного sTGWS: что подобрано, что отвечает, последние ошибки; адрес воркера. */
 +public final class TgwsDiag {
 +    private TgwsDiag() {
 +    }
@@ -1459,13 +1735,184 @@ index 0000000..7fda108
 +        builder.setMessage(text);
 +        builder.setPositiveButton("Копировать", (d, w) -> AndroidUtilities.addToClipboard(text));
 +        builder.setNeutralButton("Перепроверить", (d, w) -> Tgws.forcePick());
-+        builder.setNegativeButton("Закрыть", null);
++        builder.setNegativeButton("Воркер…", (d, w) -> showWorkerDialog(fragment));
 +        fragment.showDialog(builder.create());
++    }
++
++    /** Ввод адреса своего воркера Cloudflare. Пустое поле — воркер отключён. */
++    public static void showWorkerDialog(BaseFragment fragment) {
++        if (fragment == null || fragment.getParentActivity() == null) {
++            return;
++        }
++        final Activity activity = fragment.getParentActivity();
++        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
++        builder.setTitle("Свой воркер Cloudflare");
++        builder.setMessage("Адрес вида имя.ник.workers.dev. Если задали ключ в скрипте — допишите его через /: имя.ник.workers.dev/ключ. Пустое поле — выключить.");
++
++        final EditTextBoldCursor editText = new EditTextBoldCursor(activity);
++        editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        editText.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        editText.setHintTextColor(Theme.getColor(Theme.key_groupcreate_hintText));
++        editText.setHint("имя.ник.workers.dev");
++        editText.setFocusable(true);
++        editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        editText.setImeOptions(EditorInfo.IME_ACTION_DONE);
++        editText.setSingleLine(true);
++        editText.setPadding(dp(16), dp(11), dp(16), dp(11));
++        editText.setCursorWidth(1.5f);
++        editText.setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
++        String current = Tgws.getWorkerSetting();
++        if (current != null && !current.isEmpty()) {
++            editText.setText(current);
++            editText.setSelection(current.length());
++        }
++        GradientDrawable fieldBackground = new GradientDrawable();
++        fieldBackground.setCornerRadius(dp(22));
++        fieldBackground.setColor(Theme.multAlpha(Theme.getColor(Theme.key_dialogTextBlack), 0.06f));
++        editText.setBackground(fieldBackground);
++
++        LinearLayout container = new LinearLayout(activity);
++        container.setOrientation(LinearLayout.VERTICAL);
++        container.addView(editText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 20, 9, 20, 9));
++        builder.makeCustomMaxHeight();
++        builder.setView(container);
++        builder.setWidth(Math.min(dp(320), AndroidUtilities.displaySize.x * 85 / 100));
++
++        builder.setPositiveButton("Сохранить", (di, i) -> {
++            String err = Tgws.setWorker(editText.getText().toString());
++            if (err != null) {
++                AndroidUtilities.shakeView(editText);
++                Toast.makeText(activity, err, Toast.LENGTH_LONG).show();
++                return;
++            }
++            di.dismiss();
++            Toast.makeText(activity, "Сохранено. Проверяю воркер — откройте журнал через 20–30 секунд", Toast.LENGTH_LONG).show();
++        });
++        builder.setNegativeButton("Отмена", (di, i) -> di.dismiss());
++
++        AlertDialog dialog = builder.create();
++        dialog.setDismissDialogByButtons(false);
++        dialog.setOnDismissListener(d -> AndroidUtilities.hideKeyboard(editText));
++        dialog.setOnShowListener(d -> {
++            editText.requestFocus();
++            AndroidUtilities.showKeyboard(editText);
++        });
++        fragment.showDialog(dialog);
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDns.java b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDns.java
+new file mode 100644
+index 000000000..4e45e0c8d
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsDns.java
+@@ -0,0 +1,104 @@
++package org.telegram.messenger.tgws;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.InetAddress;
++import java.net.URL;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.ConcurrentHashMap;
++
++/**
++ * Запасное разрешение имён: DNS-over-HTTPS по IP-адресу резолвера.
++ *
++ * Зачем. У части операторов системный DNS отвечает «имя не найдено» на домены обхода — это и есть
++ * блокировка. DoH уходит как обычный HTTPS на адрес вида 1.1.1.1, имя в запросе не светится, и
++ * подмена DNS не работает. Включается только когда системный DNS не справился.
++ */
++final class TgwsDns {
++
++    private static final String[] RESOLVERS = {
++            "https://1.1.1.1/dns-query?type=A&name=",
++            "https://8.8.8.8/resolve?type=A&name=",
++    };
++    private static final long POSITIVE_TTL_MS = 5 * 60 * 1000L;
++    private static final long NEGATIVE_TTL_MS = 60 * 1000L;
++
++    private static final class Entry {
++        final InetAddress[] addrs;
++        final long until;
++
++        Entry(InetAddress[] addrs, long until) {
++            this.addrs = addrs;
++            this.until = until;
++        }
++    }
++
++    private static final ConcurrentHashMap<String, Entry> cache = new ConcurrentHashMap<>();
++
++    private TgwsDns() {
++    }
++
++    /** null — не вышло (тогда у вызывающего остаётся исходная ошибка DNS). */
++    static InetAddress[] resolve(String host) {
++        Entry e = cache.get(host);
++        if (e != null && e.until > System.currentTimeMillis()) {
++            return e.addrs;
++        }
++        for (String base : RESOLVERS) {
++            InetAddress[] r = query(base, host);
++            if (r != null && r.length > 0) {
++                cache.put(host, new Entry(r, System.currentTimeMillis() + POSITIVE_TTL_MS));
++                return r;
++            }
++        }
++        cache.put(host, new Entry(null, System.currentTimeMillis() + NEGATIVE_TTL_MS));
++        return null;
++    }
++
++    private static InetAddress[] query(String base, String host) {
++        HttpURLConnection c = null;
++        try {
++            c = (HttpURLConnection) new URL(base + java.net.URLEncoder.encode(host, "UTF-8")).openConnection();
++            c.setConnectTimeout(3500);
++            c.setReadTimeout(3500);
++            c.setRequestProperty("Accept", "application/dns-json");
++            if (c.getResponseCode() != 200) {
++                return null;
++            }
++            InputStream in = c.getInputStream();
++            ByteArrayOutputStream b = new ByteArrayOutputStream();
++            byte[] buf = new byte[2048];
++            int n;
++            while ((n = in.read(buf)) > 0 && b.size() < 32768) {
++                b.write(buf, 0, n);
++            }
++            JSONArray answer = new JSONObject(b.toString("UTF-8")).optJSONArray("Answer");
++            if (answer == null) {
++                return null;
++            }
++            List<InetAddress> out = new ArrayList<>();
++            for (int i = 0; i < answer.length(); i++) {
++                JSONObject a = answer.getJSONObject(i);
++                if (a.optInt("type") != 1) {
++                    continue; // CNAME и прочее — нужны только адреса IPv4
++                }
++                String ip = a.optString("data");
++                if (ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) {
++                    out.add(InetAddress.getByName(ip)); // литерал, DNS не трогает
++                }
++            }
++            return out.toArray(new InetAddress[0]);
++        } catch (Throwable ignore) {
++            return null;
++        } finally {
++            if (c != null) {
++                c.disconnect();
++            }
++        }
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsMtproto.java b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsMtproto.java
 new file mode 100644
-index 0000000..ece6147
+index 000000000..ece614778
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsMtproto.java
 @@ -0,0 +1,293 @@
@@ -1764,10 +2211,10 @@ index 0000000..ece6147
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsWebSocket.java b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsWebSocket.java
 new file mode 100644
-index 0000000..a9bf9d5
+index 000000000..c3326815b
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/tgws/TgwsWebSocket.java
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,339 @@
 +package org.telegram.messenger.tgws;
 +
 +import android.util.Base64;
@@ -1822,7 +2269,22 @@ index 0000000..a9bf9d5
 +    }
 +
 +    static TgwsWebSocket connect(String host, int timeoutMs) throws IOException {
-+        InetAddress[] all = InetAddress.getAllByName(host);
++        return connect(host, timeoutMs, "/apiws");
++    }
++
++    /** path — что просить у сервера: у точек kwsN это «/apiws», у воркера — «/apiws?dst=…». */
++    static TgwsWebSocket connect(String host, int timeoutMs, String path) throws IOException {
++        InetAddress[] all;
++        try {
++            all = InetAddress.getAllByName(host);
++        } catch (java.net.UnknownHostException e) {
++            // Системный DNS не знает имени — у части операторов его подменяют. Спрашиваем
++            // DNS-over-HTTPS напрямую по IP, мимо подмены.
++            all = TgwsDns.resolve(host);
++            if (all == null || all.length == 0) {
++                throw e;
++            }
++        }
 +        // Сначала IPv4: у мобильных операторов IPv6 бывает «есть, но не везёт».
 +        List<InetAddress> order = new ArrayList<>();
 +        for (InetAddress a : all) {
@@ -1845,7 +2307,7 @@ index 0000000..a9bf9d5
 +            try {
 +                raw.setTcpNoDelay(true);
 +                raw.connect(new InetSocketAddress(addr, 443), timeoutMs);
-+                return handshake(raw, host, timeoutMs);
++                return handshake(raw, host, timeoutMs, path);
 +            } catch (HandshakeException e) {
 +                closeQuietly(raw);
 +                throw e; // сервер ответил — другой адрес того же имени ответит так же
@@ -1857,7 +2319,7 @@ index 0000000..a9bf9d5
 +        throw last != null ? last : new IOException("no address for " + host);
 +    }
 +
-+    private static TgwsWebSocket handshake(Socket raw, String host, int timeoutMs) throws IOException {
++    private static TgwsWebSocket handshake(Socket raw, String host, int timeoutMs, String path) throws IOException {
 +        raw.setSoTimeout(timeoutMs);
 +        SSLSocketFactory f = HttpsURLConnection.getDefaultSSLSocketFactory();
 +        SSLSocket s = (SSLSocket) f.createSocket(raw, host, 443, true);
@@ -1885,7 +2347,7 @@ index 0000000..a9bf9d5
 +        byte[] keyBytes = new byte[16];
 +        RANDOM.nextBytes(keyBytes);
 +        String key = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
-+        String req = "GET /apiws HTTP/1.1\r\n"
++        String req = "GET " + path + " HTTP/1.1\r\n"
 +                + "Host: " + host + "\r\n"
 +                + "Upgrade: websocket\r\n"
 +                + "Connection: Upgrade\r\n"
@@ -2093,7 +2555,7 @@ index 0000000..a9bf9d5
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
-index 778af48..d9bad06 100644
+index 778af4856..d9bad0680 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 +++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 @@ -657,6 +657,9 @@ public class ConnectionsManager extends BaseController {
@@ -2124,7 +2586,7 @@ index 778af48..d9bad06 100644
                  native_setProxySettings(a, "", 1080, "", "", "");
              }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java
-index cd393c4..358c9e5 100644
+index cd393c4dd..358c9e5e5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java
 @@ -1632,7 +1632,11 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
@@ -2150,7 +2612,7 @@ index cd393c4..358c9e5 100644
              itemInternals.add(new ItemInternal(VIEW_TYPE_RECENTLY_VIEWED));
              for (int k = 0; k < count; k++) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
-index 4429525..8fdaa4e 100644
+index 44295250c..8fdaa4e32 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java
 @@ -563,6 +563,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
@@ -2162,7 +2624,7 @@ index 4429525..8fdaa4e 100644
          GRAM(R.raw.gram, R.raw.gram_reverse),
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-index 48ec85b..0874f17 100644
+index 48ec85be8..0874f172f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 @@ -544,6 +544,56 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
@@ -2370,7 +2832,7 @@ index 48ec85b..0874f17 100644
          final LaunchActivity launchActivity;
          if (activity instanceof LaunchActivity) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index f5fb910..de60029 100644
+index f5fb91042..de60029e2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -1092,7 +1092,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
@@ -2392,7 +2854,7 @@ index f5fb910..de60029 100644
      }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
-index de2413c..2109933 100644
+index de2413c78..2109933f3 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 @@ -2022,6 +2022,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
@@ -2452,7 +2914,7 @@ index de2413c..2109933 100644
          }
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
-index 8f1a10b..ef94a88 100644
+index 8f1a10be3..ef94a8817 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 @@ -402,6 +402,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
@@ -2472,7 +2934,7 @@ index 8f1a10b..ef94a88 100644
          if (unreadCount > 0) {
              final String unreadCountFmt = LocaleController.formatNumber(unreadCount, ',');
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java
-index d222504..5b9aa33 100644
+index d222504bb..5b9aa33ab 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java
 @@ -96,6 +96,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
@@ -2542,7 +3004,7 @@ index d222504..5b9aa33 100644
              } else if (position == useProxyRow || position == rotationRow) {
                  return VIEW_TYPE_TEXT_CHECK;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index d56c57b..b9e8855 100644
+index d56c57b1c..b9e885502 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -701,6 +701,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -2623,7 +3085,7 @@ index d56c57b..b9e8855 100644
                  presentSettingFragment(new UserInfoActivity());
                  break;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
-index b98c937..487fac9 100644
+index b98c93759..487fac921 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/UsersSelectActivity.java
 @@ -357,6 +357,9 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
@@ -2669,7 +3131,7 @@ index b98c937..487fac9 100644
                  actionBar.setSubtitle(formatString("MembersCountZero", R.string.MembersCountZero, LocaleController.formatPluralString("Chats", limit)));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaIntroActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaIntroActivity.java
 new file mode 100644
-index 0000000..7c02a10
+index 000000000..7c02a1003
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaIntroActivity.java
 @@ -0,0 +1,103 @@
@@ -2778,7 +3240,7 @@ index 0000000..7c02a10
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaWorkUi.java b/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaWorkUi.java
 new file mode 100644
-index 0000000..19516bb
+index 000000000..19516bbe9
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/teledelta/TeleDeltaWorkUi.java
 @@ -0,0 +1,128 @@
@@ -3626,7 +4088,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/TMessagesProj/src/main/res/values/strings.xml b/TMessagesProj/src/main/res/values/strings.xml
-index db9de75..ab7d8c4 100644
+index db9de7556..ab7d8c47a 100644
 --- a/TMessagesProj/src/main/res/values/strings.xml
 +++ b/TMessagesProj/src/main/res/values/strings.xml
 @@ -1,6 +1,6 @@
@@ -3638,7 +4100,7 @@ index db9de75..ab7d8c4 100644
      <string name="LanguageName">English</string>
      <string name="English">English</string>
 diff --git a/TMessagesProj_AppStandalone/build.gradle b/TMessagesProj_AppStandalone/build.gradle
-index e4a99f9..db83079 100644
+index e4a99f94b..db830793e 100644
 --- a/TMessagesProj_AppStandalone/build.gradle
 +++ b/TMessagesProj_AppStandalone/build.gradle
 @@ -50,14 +50,14 @@ android {
@@ -3677,7 +4139,7 @@ index e4a99f9..db83079 100644
              ext {
                  abiVersionCode = 9
 diff --git a/TMessagesProj_AppStandalone/google-services.json b/TMessagesProj_AppStandalone/google-services.json
-index 640e841..c1b79ac 100644
+index 640e841b2..c1b79ac2c 100644
 --- a/TMessagesProj_AppStandalone/google-services.json
 +++ b/TMessagesProj_AppStandalone/google-services.json
 @@ -92,6 +92,64 @@
@@ -3746,7 +4208,7 @@ index 640e841..c1b79ac 100644
    ],
    "configuration_version": "1"
 diff --git a/TMessagesProj_AppStandalone/src/main/res/mipmap-anydpi-v26/ic_launcher_sa.xml b/TMessagesProj_AppStandalone/src/main/res/mipmap-anydpi-v26/ic_launcher_sa.xml
-index d352677..89c72c3 100644
+index d35267739..89c72c35b 100644
 --- a/TMessagesProj_AppStandalone/src/main/res/mipmap-anydpi-v26/ic_launcher_sa.xml
 +++ b/TMessagesProj_AppStandalone/src/main/res/mipmap-anydpi-v26/ic_launcher_sa.xml
 @@ -1,6 +1,5 @@
@@ -6336,7 +6798,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/build.gradle b/build.gradle
-index f7c8fcb..90f3ad9 100644
+index f7c8fcb73..90f3ad961 100644
 --- a/build.gradle
 +++ b/build.gradle
 @@ -1,6 +1,7 @@
@@ -6356,7 +6818,7 @@ index f7c8fcb..90f3ad9 100644
  }
  
 diff --git a/buildSrc/build.gradle.kts b/buildSrc/build.gradle.kts
-index 4d43d9f..e866ca3 100644
+index 4d43d9f95..e866ca35c 100644
 --- a/buildSrc/build.gradle.kts
 +++ b/buildSrc/build.gradle.kts
 @@ -21,6 +21,7 @@ gradlePlugin {
@@ -6369,7 +6831,7 @@ index 4d43d9f..e866ca3 100644
      gradlePluginPortal()
 diff --git a/buildSrc/settings.gradle.kts b/buildSrc/settings.gradle.kts
 new file mode 100644
-index 0000000..26f9fcf
+index 000000000..26f9fcfe5
 --- /dev/null
 +++ b/buildSrc/settings.gradle.kts
 @@ -0,0 +1,7 @@
@@ -6381,7 +6843,7 @@ index 0000000..26f9fcf
 +    }
 +}
 diff --git a/gradle.properties b/gradle.properties
-index 4a5efa1..8bc80aa 100644
+index 4a5efa191..8bc80aa26 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -15,11 +15,11 @@
@@ -6401,7 +6863,7 @@ index 4a5efa1..8bc80aa 100644
  org.gradle.daemon=true
  org.gradle.parallel=true
 diff --git a/settings.gradle b/settings.gradle
-index 7d4f1ab..38317ef 100644
+index 7d4f1ab10..38317ef78 100644
 --- a/settings.gradle
 +++ b/settings.gradle
 @@ -9,6 +9,7 @@ project(':jlatexmath').projectDir = file('TMessagesProj/lib/jlatexmath/jlatexmat

@@ -30,6 +30,10 @@
 `MainTabsActivity`, `SettingsActivity`, `LaunchActivity`, `DialogsActivity`, `DialogsAdapter`, `UsersSelectActivity`,
 `NotificationsController`, `LocaleController`.
 
+## Свой воркер Cloudflare (если публичные домены заблокированы)
+
+Инструкция и скрипт: [`../official-telegram/WORKER.md`](../official-telegram/WORKER.md).
+
 ## Сборка
 
 ```sh

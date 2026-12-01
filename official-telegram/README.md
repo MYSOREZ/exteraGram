@@ -9,6 +9,10 @@ exteraGram 9.6.6 сервер Telegram больше не пускает ко в�
 - Подпись: `TMessagesProj/config/stgws.jks` из этого репозитория (пароль `stgwspass`, alias `stgws`).
 - Диагностика: долгое нажатие на заголовок «Ваш номер телефона» или на заголовок экрана «Прокси».
 
+## Свой воркер Cloudflare (если публичные домены заблокированы)
+
+Инструкция: [`WORKER.md`](WORKER.md), скрипт: [`cloudflare-worker.js`](cloudflare-worker.js).
+
 ## Сборка
 
 ```sh
